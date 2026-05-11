@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SVD Compressor — Linear Algebra Image Compression</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+  :root[data-theme="dark"] {
+    --bg: #060812;
+    --surface: #0d1117;
+    --surface2: #161b27;
+    --surface3: #1e2535;
+    --border: #2a3245;
+    --accent: #00f5a0;
+    --accent2: #00b4ff;
+    --accent3: #ff6b6b;
+    --accent4: #ffd166;
+    --text: #e8eaf6;
+    --text-dim: #7986a3;
+    --text-muted: #4a5568;
+    --glow: rgba(0, 245, 160, 0.15);
+    --glow2: rgba(0, 180, 255, 0.12);
+    --shadow: rgba(0, 0, 0, 0.6);
+  }
+  :root[data-theme="light"] {
+    --bg: #f0f4ff;
+    --surface: #ffffff;
+    --surface2: #f7f9ff;
+    --surface3: #eef1ff;
+    --border: #d0d8f0;
+    --accent: #00b877;
+    --accent2: #0066cc;
+    --accent3: #e53e3e;
+    --accent4: #d4a017;
+    --text: #1a1f3a;
+    --text-dim: #4a5568;
+    --text-muted: #9aa5c0;
+    --glow: rgba(0, 184, 119, 0.12);
+    --glow2: rgba(0, 102, 204, 0.10);
+    --shadow: rgba(0, 0, 50, 0.12);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Syne', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+    transition: background 0.4s, color 0.4s;
+  }
+
+  /* Background grid */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 60px 60px;
+    opacity: 0.3;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Orbs */
+  .orb {
+    position: fixed;
+    border-radius: 50%;
+    filter: blur(120px);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .orb-1 { width: 500px; height: 500px; background: var(--glow); top: -150px; right: -100px; }
+  .orb-2 { width: 400px; height: 400px; background: var(--glow2); bottom: -100px; left: -100px; }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  /* Header */
+  header {
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(20px);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(6, 8, 18, 0.8);
+  }
+  [data-theme="light"] header { background: rgba(240, 244, 255, 0.85); }
+  .header-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 64px;
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .logo-icon {
+    width: 36px; height: 36px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Space Mono', monospace;
+    font-size: 14px;
+    font-weight: 700;
+    color: #000;
+  }
+  .logo-text { font-size: 18px; font-weight: 800; letter-spacing: -0.5px; }
+  .logo-sub { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--text-muted); letter-spacing: 2px; }
+
+  .header-actions { display: flex; gap: 12px; align-items: center; }
+  .theme-btn {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 14px;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-size: 13px;
+    font-family: 'Space Mono', monospace;
+    transition: all 0.2s;
+  }
+  .theme-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Hero */
+  .hero {
+    padding: 60px 0 40px;
+    text-align: center;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    padding: 4px 14px;
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    letter-spacing: 1px;
+    margin-bottom: 24px;
+  }
+  .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(1.5)} }
+
+  h1 {
+    font-size: clamp(36px, 6vw, 72px);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -2px;
+    margin-bottom: 16px;
+  }
+  .gradient-text {
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .hero-sub {
+    font-family: 'Space Mono', monospace;
+    font-size: 14px;
+    color: var(--text-dim);
+    max-width: 600px;
+    margin: 0 auto 40px;
+    line-height: 1.7;
+  }
+
+  /* Stats bar */
+  .stats-bar {
+    display: flex;
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    margin-bottom: 48px;
+  }
+  .stat-item {
+    flex: 1;
+    padding: 16px 20px;
+    background: var(--surface);
+    text-align: center;
+  }
+  .stat-value { font-size: 22px; font-weight: 800; color: var(--accent); }
+  .stat-label { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--text-muted); letter-spacing: 1px; margin-top: 2px; }
+
+  /* Main layout */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 400px 1fr;
+    gap: 24px;
+    margin-bottom: 40px;
+  }
+  @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+
+  /* Panel */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .panel-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--surface2);
+  }
+  .panel-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .panel-title { font-size: 12px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--text-dim); }
+  .panel-body { padding: 20px; }
+
+  /* Upload zone */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 40px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s;
+    position: relative;
+    background: var(--surface2);
+    min-height: 200px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: var(--surface3);
+    box-shadow: 0 0 30px var(--glow);
+  }
+  .upload-icon {
+    width: 56px; height: 56px;
+    background: linear-gradient(135deg, var(--glow), var(--glow2));
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px;
+    transition: transform 0.3s;
+  }
+  .upload-zone:hover .upload-icon { transform: scale(1.1) rotate(3deg); }
+  .upload-title { font-size: 16px; font-weight: 700; }
+  .upload-sub { font-family: 'Space Mono', monospace; font-size: 11px; color: var(--text-muted); }
+  #fileInput { display: none; }
+
+  /* Preview */
+  .preview-img {
+    width: 100%;
+    border-radius: 8px;
+    display: block;
+    object-fit: contain;
+    max-height: 200px;
+    background: var(--surface3);
+  }
+  .preview-info {
+    margin-top: 12px;
+    padding: 10px 14px;
+    background: var(--surface3);
+    border-radius: 8px;
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  /* Slider section */
+  .slider-section { margin-top: 20px; }
+  .slider-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .slider-label { font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--text-dim); }
+  .k-display {
+    font-family: 'Space Mono', monospace;
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .k-sub { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--text-muted); text-align: right; }
+
+  input[type="range"] {
+    width: 100%;
+    -webkit-appearance: none;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--surface3);
+    outline: none;
+    cursor: pointer;
+    margin: 8px 0;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    box-shadow: 0 0 12px var(--glow);
+    transition: transform 0.2s;
+  }
+  input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+
+  .quality-indicators {
+    display: flex;
+    justify-content: space-between;
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+
+  /* Preset buttons */
+  .presets { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .preset-btn {
+    flex: 1;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface2);
+    color: var(--text-dim);
+    cursor: pointer;
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    text-align: center;
+    transition: all 0.2s;
+    min-width: 60px;
+  }
+  .preset-btn:hover, .preset-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--surface3);
+  }
+
+  /* Compress button */
+  .compress-btn {
+    width: 100%;
+    padding: 16px;
+    margin-top: 20px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none;
+    border-radius: 10px;
+    color: #000;
+    font-family: 'Syne', sans-serif;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+  .compress-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 24px var(--glow); }
+  .compress-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+  .compress-btn::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+    transform: translateX(-100%);
+    transition: transform 0.6s;
+  }
+  .compress-btn:hover::after { transform: translateX(100%); }
+
+  /* Right panel */
+  .right-panel { display: flex; flex-direction: column; gap: 24px; }
+
+  /* Comparison */
+  .comparison-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    padding: 20px;
+  }
+  @media (max-width: 600px) { .comparison-grid { grid-template-columns: 1fr; } }
+
+  .img-card {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--surface2);
+  }
+  .img-card-header {
+    padding: 10px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+  }
+  .img-card-label { font-family: 'Space Mono', monospace; font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: var(--text-muted); }
+  .img-card-size { font-family: 'Space Mono', monospace; font-size: 12px; font-weight: 700; color: var(--accent); }
+  .img-wrapper {
+    height: 200px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface3);
+    overflow: hidden;
+  }
+  .img-wrapper img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .img-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-muted);
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+  }
+
+  /* Metrics grid */
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    padding: 20px;
+  }
+  @media (max-width: 600px) { .metrics-grid { grid-template-columns: repeat(2, 1fr); } }
+
+  .metric-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    text-align: center;
+    transition: all 0.3s;
+  }
+  .metric-card.highlight {
+    border-color: var(--accent);
+    background: var(--surface3);
+    box-shadow: 0 0 20px var(--glow);
+  }
+  .metric-val {
+    font-family: 'Space Mono', monospace;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--accent);
+    transition: all 0.5s;
+  }
+  .metric-val.bad { color: var(--accent3); }
+  .metric-val.ok { color: var(--accent4); }
+  .metric-name { font-size: 10px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); margin-top: 4px; }
+
+  /* Download btn */
+  .download-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px 20px;
+    background: var(--surface2);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    color: var(--accent);
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: none;
+    transition: all 0.2s;
+    margin: 0 20px 20px;
+  }
+  .download-btn:hover { background: var(--accent); color: #000; }
+
+  /* Loading overlay */
+  .loading-overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(6, 8, 18, 0.85);
+    backdrop-filter: blur(4px);
+    z-index: 50;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 16px;
+    border-radius: 16px;
+  }
+  .loading-overlay.active { display: flex; }
+  .loading-spinner {
+    width: 50px; height: 50px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-text { font-family: 'Space Mono', monospace; font-size: 12px; color: var(--accent); letter-spacing: 2px; }
+
+  /* Singular values chart */
+  .sv-chart { padding: 20px; }
+  #svCanvas { width: 100%; height: 120px; border-radius: 8px; background: var(--surface2); display: block; }
+
+  /* Batch comparison */
+  .batch-section { margin-top: 24px; }
+  .batch-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+    padding: 0 20px 20px;
+  }
+  @media (max-width: 700px) { .batch-grid { grid-template-columns: repeat(3, 1fr); } }
+
+  .batch-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 8px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .batch-card:hover { border-color: var(--accent2); }
+  .batch-card .k-val { font-family: 'Space Mono', monospace; font-size: 16px; font-weight: 700; color: var(--accent2); }
+  .batch-card .b-size { font-family: 'Space Mono', monospace; font-size: 10px; color: var(--text-dim); margin-top: 4px; }
+  .batch-card .b-psnr { font-family: 'Space Mono', monospace; font-size: 9px; color: var(--text-muted); margin-top: 2px; }
+
+  /* Quality chart */
+  #qualityChart { width: 100%; height: 200px; display: block; }
+
+  /* Suggestion badge */
+  .suggestion {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    background: var(--surface3);
+    border: 1px solid var(--accent4);
+    border-radius: 100px;
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    color: var(--accent4);
+    margin-top: 10px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .suggestion:hover { background: var(--accent4); color: #000; }
+
+  /* Notification toast */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    padding: 12px 20px;
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    color: var(--accent);
+    z-index: 999;
+    transform: translateY(100px);
+    opacity: 0;
+    transition: all 0.3s;
+    box-shadow: 0 8px 32px var(--shadow);
+  }
+  .toast.show { transform: translateY(0); opacity: 1; }
+
+  /* Progress bar */
+  .progress-bar {
+    height: 3px;
+    background: var(--surface3);
+    border-radius: 2px;
+    overflow: hidden;
+    margin-top: 8px;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 2px;
+    transition: width 0.6s ease;
+    width: 0%;
+  }
+
+  /* Hidden initially */
+  .hidden { display: none !important; }
+
+  /* Animation */
+  .fade-in { animation: fadeIn 0.5s ease forwards; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Formula display */
+  .formula-box {
+    background: var(--surface3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    color: var(--accent2);
+    text-align: center;
+    margin-top: 12px;
+    letter-spacing: 1px;
+  }
+
+  .section-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 0;
+  }
+
+  .info-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+  }
+  .info-row:last-child { border-bottom: none; }
+  .info-key { color: var(--text-muted); }
+  .info-val { color: var(--text); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="orb orb-1"></div>
+<div class="orb orb-2"></div>
+
+<header>
+  <div class="header-inner">
+    <div class="logo">
+      <div class="logo-icon">Σ</div>
+      <div>
+        <div class="logo-text">SVD Compressor</div>
+        <div class="logo-sub">LINEAR ALGEBRA × IMAGE PROCESSING</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="theme-btn" onclick="toggleTheme()">◑ Theme</button>
+    </div>
+  </div>
+</header>
+
+<div class="container">
+  <div class="hero">
+    <div class="badge"><div class="badge-dot"></div>EDUCATIONAL PLATFORM</div>
+    <h1>Compress Images with<br><span class="gradient-text">Singular Value Decomposition</span></h1>
+    <p class="hero-sub">A_k = U_k · Σ_k · V_k^T — Keep only the top-k singular values to reconstruct images with tunable quality and compression trade-offs.</p>
+    <div class="stats-bar">
+      <div class="stat-item"><div class="stat-value">SVD</div><div class="stat-label">Algorithm</div></div>
+      <div class="stat-item"><div class="stat-value">3-Ch</div><div class="stat-label">RGB Processing</div></div>
+      <div class="stat-item"><div class="stat-value">PSNR</div><div class="stat-label">Quality Metric</div></div>
+      <div class="stat-item"><div class="stat-value">SSIM</div><div class="stat-label">Structural Index</div></div>
+    </div>
+  </div>
+
+  <div class="main-grid">
+    <!-- LEFT: Upload & Controls -->
+    <div>
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-dot" style="background:var(--accent3)"></div>
+          <div class="panel-dot" style="background:var(--accent4)"></div>
+          <div class="panel-dot" style="background:var(--accent)"></div>
+          <div class="panel-title">UPLOAD & CONTROL</div>
+        </div>
+        <div class="panel-body">
+          <!-- Upload zone -->
+          <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()">
+            <input type="file" id="fileInput" accept=".jpg,.jpeg,.png">
+            <div class="upload-icon" id="uploadIcon">📁</div>
+            <div class="upload-title" id="uploadTitle">Drop image here</div>
+            <div class="upload-sub">JPG, JPEG, PNG — max 32MB</div>
+            <img id="previewImg" class="preview-img hidden" alt="Preview">
+          </div>
+
+          <div id="fileInfo" class="hidden" style="margin-top:12px">
+            <div class="preview-info">
+              <div class="info-row"><span class="info-key">FILENAME</span><span class="info-val" id="infoName">—</span></div>
+              <div class="info-row"><span class="info-key">DIMENSIONS</span><span class="info-val" id="infoDims">—</span></div>
+              <div class="info-row"><span class="info-key">ORIGINAL SIZE</span><span class="info-val" id="infoSize">—</span></div>
+              <div class="info-row"><span class="info-key">MAX K VALUE</span><span class="info-val" id="infoMaxK">—</span></div>
+            </div>
+          </div>
+
+          <!-- k-value slider -->
+          <div class="slider-section" id="sliderSection" style="display:none">
+            <div class="formula-box">A_k = U[:, :k] · diag(σ[:k]) · V[:k, :]</div>
+            <div style="height:16px"></div>
+            <div class="slider-header">
+              <div>
+                <div class="slider-label">Singular Values (k)</div>
+                <div style="font-family:'Space Mono',monospace;font-size:10px;color:var(--text-muted);margin-top:2px">More k = Better quality</div>
+              </div>
+              <div style="text-align:right">
+                <div class="k-display" id="kDisplay">50</div>
+                <div class="k-sub" id="kRatio">—</div>
+              </div>
+            </div>
+            <input type="range" id="kSlider" min="1" max="300" value="50">
+            <div class="progress-bar"><div class="progress-fill" id="kProgressFill"></div></div>
+            <div class="quality-indicators">
+              <span>Max compression</span>
+              <span>Balanced</span>
+              <span>High quality</span>
+            </div>
+
+            <div id="suggestionEl" class="suggestion hidden" onclick="applySuggestion()">
+              ✦ Best suggestion: k=<span id="suggK">?</span> (95% energy)
+            </div>
+
+            <div class="presets">
+              <button class="preset-btn" onclick="setK(10)">k=10<br>Max compress</button>
+              <button class="preset-btn" onclick="setK(25)">k=25<br>Small</button>
+              <button class="preset-btn" onclick="setK(50)">k=50<br>Balanced</button>
+              <button class="preset-btn" onclick="setK(100)">k=100<br>Quality</button>
+              <button class="preset-btn" onclick="setKMax()">Max<br>Lossless</button>
+            </div>
+
+            <button class="compress-btn" id="compressBtn" onclick="compressImage()">
+              ⚡ COMPRESS IMAGE
+            </button>
+
+            <button class="compress-btn" id="batchBtn" onclick="runBatchAnalysis()"
+              style="margin-top:8px;background:var(--surface3);color:var(--accent2);border:1px solid var(--accent2);">
+              📊 BATCH ANALYSIS (5 k-values)
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Results -->
+    <div class="right-panel">
+      <!-- Comparison -->
+      <div class="panel" style="position:relative">
+        <div class="loading-overlay" id="loadingOverlay">
+          <div class="loading-spinner"></div>
+          <div class="loading-text">DECOMPOSING MATRIX...</div>
+        </div>
+        <div class="panel-header">
+          <div class="panel-dot" style="background:var(--accent)"></div>
+          <div class="panel-title">IMAGE COMPARISON</div>
+        </div>
+        <div class="comparison-grid">
+          <div class="img-card">
+            <div class="img-card-header">
+              <span class="img-card-label">Original</span>
+              <span class="img-card-size" id="origSizeBadge">—</span>
+            </div>
+            <div class="img-wrapper" id="origWrapper">
+              <div class="img-placeholder">📷<span>No image</span></div>
+            </div>
+          </div>
+          <div class="img-card">
+            <div class="img-card-header">
+              <span class="img-card-label">Compressed (k=<span id="kBadge">?</span>)</span>
+              <span class="img-card-size" id="compSizeBadge" style="color:var(--accent3)">—</span>
+            </div>
+            <div class="img-wrapper" id="compWrapper">
+              <div class="img-placeholder">🔬<span>Awaiting compression</span></div>
+            </div>
+          </div>
+        </div>
+        <!-- Metrics -->
+        <div class="section-divider"></div>
+        <div class="metrics-grid" id="metricsGrid">
+          <div class="metric-card"><div class="metric-val" id="metRatio">—</div><div class="metric-name">Ratio</div></div>
+          <div class="metric-card"><div class="metric-val" id="metReduction">—</div><div class="metric-name">Reduction</div></div>
+          <div class="metric-card"><div class="metric-val" id="metPsnr">—</div><div class="metric-name">PSNR (dB)</div></div>
+          <div class="metric-card"><div class="metric-val" id="metSsim">—</div><div class="metric-name">SSIM</div></div>
+        </div>
+        <div class="section-divider"></div>
+        <a id="downloadBtn" class="download-btn hidden" href="#" download>
+          ⬇ DOWNLOAD COMPRESSED IMAGE
+        </a>
+      </div>
+
+      <!-- Singular Values Chart -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-dot" style="background:var(--accent2)"></div>
+          <div class="panel-title">SINGULAR VALUE SPECTRUM</div>
+        </div>
+        <div class="sv-chart">
+          <canvas id="svCanvas"></canvas>
+          <div style="font-family:'Space Mono',monospace;font-size:10px;color:var(--text-muted);margin-top:8px;text-align:center">
+            Top singular values decay (log scale) — drag slider to see cutoff
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Batch Analysis Section -->
+  <div class="panel batch-section hidden" id="batchSection">
+    <div class="panel-header">
+      <div class="panel-dot" style="background:var(--accent4)"></div>
+      <div class="panel-title">BATCH COMPRESSION ANALYSIS</div>
+    </div>
+    <div style="padding:20px 20px 10px;display:flex;justify-content:space-between;align-items:center">
+      <div style="font-family:'Space Mono',monospace;font-size:11px;color:var(--text-dim)">Comparing 5 compression levels — click any card to apply</div>
+    </div>
+    <div class="batch-grid" id="batchGrid"></div>
+    <div style="padding:0 20px 20px">
+      <canvas id="qualityChart"></canvas>
+      <div style="font-family:'Space Mono',monospace;font-size:10px;color:var(--text-muted);margin-top:8px;text-align:center">
+        PSNR vs k-value quality curve
+      </div>
+    </div>
+  </div>
+
+  <div style="height:60px"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let currentFile = null;
+let maxK = 300;
+let suggK95 = 50;
+let singularValues = [];
+let batchResults = [];
+
+// Theme
+function toggleTheme() {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  drawSVChart();
+  if (batchResults.length) drawQualityChart(batchResults);
+}
+
+// Toast
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+// Drag and drop
+const zone = document.getElementById('uploadZone');
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+zone.addEventListener('drop', e => {
+  e.preventDefault();
+  zone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) processFile(file);
+});
+
+document.getElementById('fileInput').addEventListener('change', e => {
+  if (e.target.files[0]) processFile(e.target.files[0]);
+});
+
+function processFile(file) {
+  if (!['image/jpeg', 'image/jpg', 'image/png'].includes(file.type)) {
+    showToast('⚠ Only JPG and PNG files supported'); return;
+  }
+
+  // Preview
+  const reader = new FileReader();
+  reader.onload = e => {
+    const prev = document.getElementById('previewImg');
+    prev.src = e.target.result;
+    prev.classList.remove('hidden');
+    document.getElementById('uploadIcon').style.display = 'none';
+    document.getElementById('uploadTitle').textContent = file.name;
+
+    // Show in comparison
+    const origWrapper = document.getElementById('origWrapper');
+    origWrapper.innerHTML = `<img src="${e.target.result}" style="max-width:100%;max-height:100%;object-fit:contain">`;
+  };
+  reader.readAsDataURL(file);
+
+  // Upload
+  const fd = new FormData();
+  fd.append('file', file);
+  document.getElementById('compressBtn').disabled = true;
+
+  fetch('/upload', { method: 'POST', body: fd })
+    .then(r => r.json())
+    .then(d => {
+      if (!d.success) { showToast('Upload failed'); return; }
+      currentFile = d.filename;
+      maxK = d.suggestion.max_k;
+      suggK95 = d.suggestion.k_95;
+
+      document.getElementById('kSlider').max = maxK;
+      document.getElementById('infoName').textContent = file.name;
+      document.getElementById('infoDims').textContent = `${d.dimensions[0]} × ${d.dimensions[1]}`;
+      document.getElementById('infoSize').textContent = `${d.original_size_kb} KB`;
+      document.getElementById('infoMaxK').textContent = maxK;
+      document.getElementById('origSizeBadge').textContent = `${d.original_size_kb} KB`;
+
+      document.getElementById('fileInfo').classList.remove('hidden');
+      document.getElementById('sliderSection').style.display = 'block';
+      document.getElementById('compressBtn').disabled = false;
+
+      const suggEl = document.getElementById('suggestionEl');
+      document.getElementById('suggK').textContent = suggK95;
+      suggEl.classList.remove('hidden');
+
+      // Set sensible default k
+      const defaultK = Math.min(50, Math.floor(maxK * 0.3));
+      setK(defaultK);
+
+      showToast('✓ Image uploaded successfully');
+    })
+    .catch(() => showToast('Upload error'));
+}
+
+function setK(val) {
+  val = Math.max(1, Math.min(val, maxK));
+  document.getElementById('kSlider').value = val;
+  updateKDisplay(val);
+}
+function setKMax() { setK(maxK); }
+function applySuggestion() { setK(suggK95); }
+
+document.getElementById('kSlider').addEventListener('input', e => {
+  updateKDisplay(parseInt(e.target.value));
+});
+
+function updateKDisplay(k) {
+  document.getElementById('kDisplay').textContent = k;
+  document.getElementById('kBadge').textContent = k;
+  const pct = maxK > 0 ? (k / maxK * 100).toFixed(1) : 0;
+  document.getElementById('kRatio').textContent = `${pct}% of spectrum`;
+  document.getElementById('kProgressFill').style.width = pct + '%';
+  drawSVChart(k);
+}
+
+function compressImage() {
+  if (!currentFile) { showToast('Please upload an image first'); return; }
+  const k = parseInt(document.getElementById('kSlider').value);
+
+  document.getElementById('loadingOverlay').classList.add('active');
+  document.getElementById('compressBtn').disabled = true;
+
+  fetch('/compress', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: currentFile, k })
+  })
+  .then(r => r.json())
+  .then(d => {
+    document.getElementById('loadingOverlay').classList.remove('active');
+    document.getElementById('compressBtn').disabled = false;
+
+    if (!d.success) { showToast('Compression failed: ' + d.error); return; }
+
+    // Update comparison
+    const ts = Date.now();
+    const compWrapper = document.getElementById('compWrapper');
+    compWrapper.innerHTML = `<img src="/static/compressed/${d.compressed_filename}?t=${ts}" style="max-width:100%;max-height:100%;object-fit:contain">`;
+
+    document.getElementById('compSizeBadge').textContent = `${d.compressed_size_kb} KB`;
+
+    // Metrics
+    const ratio = d.compression_ratio;
+    const reduction = d.reduction_percent;
+    const psnrVal = d.psnr;
+    const ssimVal = d.ssim;
+
+    setMetric('metRatio', ratio + 'x', ratio >= 2 ? 'good' : 'ok');
+    setMetric('metReduction', reduction + '%', reduction > 50 ? 'good' : reduction > 20 ? 'ok' : 'bad');
+    setMetric('metPsnr', psnrVal, psnrVal > 35 ? 'good' : psnrVal > 25 ? 'ok' : 'bad');
+    setMetric('metSsim', ssimVal, ssimVal > 0.9 ? 'good' : ssimVal > 0.7 ? 'ok' : 'bad');
+
+    // Download
+    const dlBtn = document.getElementById('downloadBtn');
+    dlBtn.href = `/download/${d.compressed_filename}`;
+    dlBtn.classList.remove('hidden');
+
+    // Update SV chart
+    if (d.singular_values) {
+      singularValues = d.singular_values;
+      drawSVChart(k);
+    }
+
+    showToast(`✓ Compressed: ${d.original_size_kb}KB → ${d.compressed_size_kb}KB (${reduction}% smaller)`);
+  })
+  .catch(() => {
+    document.getElementById('loadingOverlay').classList.remove('active');
+    document.getElementById('compressBtn').disabled = false;
+    showToast('Compression error');
+  });
+}
+
+function setMetric(id, val, quality) {
+  const el = document.getElementById(id);
+  el.textContent = val;
+  el.className = 'metric-val';
+  if (quality === 'ok') el.classList.add('ok');
+  if (quality === 'bad') el.classList.add('bad');
+}
+
+function runBatchAnalysis() {
+  if (!currentFile) { showToast('Please upload an image first'); return; }
+  document.getElementById('batchBtn').disabled = true;
+  document.getElementById('batchBtn').textContent = '⟳ ANALYZING...';
+
+  const kValues = [
+    Math.max(1, Math.floor(maxK * 0.03)),
+    Math.max(1, Math.floor(maxK * 0.08)),
+    Math.max(1, Math.floor(maxK * 0.17)),
+    Math.max(1, Math.floor(maxK * 0.33)),
+    Math.max(1, Math.floor(maxK * 0.6))
+  ];
+
+  fetch('/batch_compress', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: currentFile, k_values: kValues })
+  })
+  .then(r => r.json())
+  .then(d => {
+    document.getElementById('batchBtn').disabled = false;
+    document.getElementById('batchBtn').textContent = '📊 BATCH ANALYSIS (5 k-values)';
+
+    if (!d.success) return;
+    batchResults = d.results;
+
+    const grid = document.getElementById('batchGrid');
+    grid.innerHTML = d.results.map(r => `
+      <div class="batch-card" onclick="setK(${r.k});compressImage()">
+        <div class="k-val">k=${r.k}</div>
+        <div class="b-size">${r.size_kb} KB</div>
+        <div class="b-psnr">PSNR: ${r.psnr}dB</div>
+        <div class="b-psnr">SSIM: ${r.ssim}</div>
+        <div class="b-psnr" style="color:var(--accent3)">-${r.reduction}%</div>
+      </div>
+    `).join('');
+
+    document.getElementById('batchSection').classList.remove('hidden');
+    drawQualityChart(d.results);
+    showToast('✓ Batch analysis complete');
+  })
+  .catch(() => {
+    document.getElementById('batchBtn').disabled = false;
+    showToast('Batch analysis error');
+  });
+}
+
+// SVD Spectrum Chart
+function drawSVChart(currentK) {
+  const canvas = document.getElementById('svCanvas');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  ctx.scale(dpr, dpr);
+  const W = rect.width, H = rect.height;
+
+  const isDark = document.documentElement.dataset.theme !== 'light';
+  const bgColor = isDark ? '#161b27' : '#f0f4ff';
+  const accentColor = '#00f5a0';
+  const accent2Color = '#00b4ff';
+  const dimColor = isDark ? '#2a3245' : '#d0d8f0';
+
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(0, 0, W, H);
+
+  if (!singularValues.length) {
+    ctx.fillStyle = dimColor;
+    ctx.font = "11px 'Space Mono', monospace";
+    ctx.textAlign = 'center';
+    ctx.fillText('Compress image to see singular value spectrum', W/2, H/2);
+    return;
+  }
+
+  const vals = singularValues;
+  const n = vals.length;
+  const maxV = Math.log(vals[0] + 1);
+  const minV = 0;
+
+  const pad = { t: 10, r: 10, b: 10, l: 10 };
+  const chartW = W - pad.l - pad.r;
+  const chartH = H - pad.t - pad.b;
+
+  // Draw bars
+  const barW = chartW / n;
+  for (let i = 0; i < n; i++) {
+    const logVal = Math.log(vals[i] + 1);
+    const h = ((logVal - minV) / (maxV - minV)) * chartH;
+    const x = pad.l + i * barW;
+    const y = pad.t + chartH - h;
+
+    const isSelected = currentK && i < currentK;
+    ctx.fillStyle = isSelected ? accentColor : dimColor;
+    ctx.globalAlpha = isSelected ? 0.9 : 0.4;
+    ctx.fillRect(x + 1, y, barW - 1, h);
+  }
+  ctx.globalAlpha = 1;
+
+  // Cutoff line
+  if (currentK) {
+    const cutX = pad.l + (currentK / n) * chartW;
+    ctx.strokeStyle = accent2Color;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(cutX, pad.t);
+    ctx.lineTo(cutX, H - pad.b);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = accent2Color;
+    ctx.font = "10px 'Space Mono', monospace";
+    ctx.textAlign = cutX > W/2 ? 'right' : 'left';
+    ctx.fillText(`k=${currentK}`, cutX + (cutX > W/2 ? -6 : 6), 20);
+  }
+}
+
+// Quality chart
+function drawQualityChart(results) {
+  const canvas = document.getElementById('qualityChart');
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  ctx.scale(dpr, dpr);
+  const W = rect.width, H = rect.height;
+
+  const isDark = document.documentElement.dataset.theme !== 'light';
+  ctx.fillStyle = isDark ? '#0d1117' : '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+
+  const pad = { t: 20, r: 20, b: 35, l: 50 };
+  const chartW = W - pad.l - pad.r;
+  const chartH = H - pad.t - pad.b;
+
+  const ks = results.map(r => r.k);
+  const psnrs = results.map(r => r.psnr);
+  const sizes = results.map(r => r.size_kb);
+
+  const minP = Math.min(...psnrs) - 2, maxP = Math.max(...psnrs) + 2;
+  const dimColor = isDark ? '#2a3245' : '#d0d8f0';
+  const textColor = isDark ? '#7986a3' : '#4a5568';
+
+  // Grid lines
+  ctx.strokeStyle = dimColor;
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + (i / 4) * chartH;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + chartW, y); ctx.stroke();
+    const label = (maxP - (i / 4) * (maxP - minP)).toFixed(0);
+    ctx.fillStyle = textColor;
+    ctx.font = "9px 'Space Mono'";
+    ctx.textAlign = 'right';
+    ctx.fillText(label, pad.l - 6, y + 4);
+  }
+
+  // PSNR line
+  ctx.strokeStyle = '#00f5a0';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  results.forEach((r, i) => {
+    const x = pad.l + (i / (results.length - 1)) * chartW;
+    const y = pad.t + ((maxP - r.psnr) / (maxP - minP)) * chartH;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+
+  // Points + labels
+  results.forEach((r, i) => {
+    const x = pad.l + (i / (results.length - 1)) * chartW;
+    const y = pad.t + ((maxP - r.psnr) / (maxP - minP)) * chartH;
+    ctx.fillStyle = '#00f5a0';
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = textColor;
+    ctx.font = "9px 'Space Mono'";
+    ctx.textAlign = 'center';
+    ctx.fillText(`k=${r.k}`, x, H - pad.b + 14);
+  });
+
+  ctx.fillStyle = textColor;
+  ctx.font = "9px 'Space Mono'";
+  ctx.textAlign = 'left';
+  ctx.fillText('PSNR (dB)', 2, pad.t - 6);
+}
+
+window.addEventListener('resize', () => {
+  const k = parseInt(document.getElementById('kSlider').value);
+  drawSVChart(k);
+  if (batchResults.length) drawQualityChart(batchResults);
+});
+
+// Initial draw
+setTimeout(() => drawSVChart(), 100);
+</script>
+</body>
+</html>
